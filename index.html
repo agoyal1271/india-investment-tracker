@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Indore / MP Investment Tracker</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="data.js"></script>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#171e26; --panel2:#1e2730; --line:#2b3540;
+    --text:#e7edf3; --muted:#8a98a8; --accent:#2e86ab;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 22px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;letter-spacing:.2px}
+  header .sub{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .right{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  select#region{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;font-weight:600;cursor:pointer}
+  #updated{font-size:12px;color:var(--muted)}
+  #updated b{color:var(--text)}
+  button#refresh{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:8px;transition:filter .15s}
+  button#refresh:hover{filter:brightness(1.12)}
+  button#refresh:disabled{opacity:.6;cursor:default}
+  .spin{display:inline-block;width:13px;height:13px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%}
+  .spin.on{animation:s .7s linear infinite}
+  @keyframes s{to{transform:rotate(360deg)}}
+
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px 22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card .n{font-size:24px;font-weight:700}
+  .card .l{font-size:11.5px;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.5px}
+
+  .grid{display:grid;grid-template-columns:1.7fr 1fr;gap:16px;padding:0 22px 22px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .panel h2{font-size:13px;margin:0;padding:12px 16px;border-bottom:1px solid var(--line);color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:600}
+  #map{height:560px;width:100%}
+  .legend{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+  .lg{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none;padding:3px 8px;border-radius:6px;border:1px solid transparent}
+  .lg:hover{border-color:var(--line)}
+  .lg.off{opacity:.35}
+  .lg .dot{width:11px;height:11px;border-radius:50%}
+
+  #list{max-height:560px;overflow-y:auto}
+  .item{padding:12px 16px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
+  .item:hover{background:var(--panel2)}
+  .item .top{display:flex;align-items:center;gap:8px}
+  .item .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  .item .nm{font-size:13.5px;font-weight:600}
+  .item .meta{font-size:11.5px;color:var(--muted);margin:4px 0 0 17px}
+  .item .tag{font-size:10.5px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin-left:6px;color:var(--muted)}
+  .item .inv{color:#76b041;font-weight:600}
+
+  .charts{display:grid;grid-template-columns:1.7fr 1fr;gap:16px;padding:0 22px 26px}
+  .chartbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .chartbox h2{font-size:13px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:600}
+
+  .leaflet-popup-content{font-size:12.5px;line-height:1.5}
+  .leaflet-popup-content b{font-size:13.5px}
+  .leaflet-popup-content a{color:var(--accent)}
+  .pop-tag{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:5px;color:#fff;margin-bottom:6px}
+
+  #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:#76b041;color:#fff;padding:10px 20px;border-radius:8px;font-size:13px;font-weight:600;opacity:0;pointer-events:none;transition:.25s}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .note{padding:0 22px 22px;color:var(--muted);font-size:11.5px;line-height:1.6}
+  @media(max-width:900px){.grid,.charts,.cards{grid-template-columns:1fr}#map{height:380px}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>📍 India — State Investment Tracker</h1>
+    <div class="sub">Where new projects & capital are landing · all asset classes</div>
+  </div>
+  <div class="right">
+    <select id="region" title="Switch state">
+      <option value="mp">Madhya Pradesh — Indore</option>
+      <option value="punjab">Punjab — Mohali / Ludhiana</option>
+      <option value="haryana">Haryana — Gurugram / Hisar</option>
+    </select>
+    <div id="updated">Scanned: <b>—</b></div>
+    <button id="refresh"><span class="spin"></span>Refresh</button>
+  </div>
+</header>
+
+<div class="cards" id="cards"></div>
+
+<div class="grid">
+  <div class="panel">
+    <h2 id="mapTitle">Map</h2>
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div class="panel">
+    <h2>Projects (click to locate)</h2>
+    <div id="list"></div>
+  </div>
+</div>
+
+<div class="charts">
+  <div class="chartbox"><h2>Announced / proposed investment (₹ crore)</h2><canvas id="barChart" height="150"></canvas></div>
+  <div class="chartbox"><h2>Projects by category</h2><canvas id="pieChart" height="150"></canvas></div>
+</div>
+
+<div class="note">
+  <b>Switch states</b> with the dropdown (top-right). <b>Refresh</b> reloads the latest scanned data from <code>data.js</code> and re-renders the map &amp; charts.
+  To pull <i>fresh</i> intelligence from the web, ask Claude to "re-scan the tracker" — it re-runs the sweep and rewrites <code>data.js</code>, then Refresh shows the new data.
+  Figures are as-reported by public sources on the scan date — verify before acting. Not investment advice.
+</div>
+
+<div id="toast">Data refreshed</div>
+
+<script>
+let map, markerLayer, markers = {}, barChart, pieChart, hidden = {};
+
+function fmtCr(v){
+  if(v == null) return "—";
+  if(v >= 100000) return "₹"+(v/100000).toFixed(2)+" L cr";
+  return "₹"+v.toLocaleString("en-IN")+" cr";
+}
+
+function initMap(){
+  map = L.map('map', {scrollWheelZoom:true}).setView([22.9, 75.7], 8);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18, attribution: '© OpenStreetMap'
+  }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+}
+
+let curRegion = 'mp';
+
+function render(){
+  const data = window.TRACKER_DATA;
+  const reg = data.regions[curRegion];
+  const projects = reg.projects;
+  const cats = data.categories;
+  document.querySelector('#updated b').textContent = data.lastUpdated;
+  document.getElementById('mapTitle').textContent = 'Map — ' + reg.name;
+
+  // ---- cards ----
+  const totalCr = projects.reduce((s,p)=>s+(p.investmentCr||0),0);
+  const sectors = new Set(projects.map(p=>p.category)).size;
+  document.getElementById('cards').innerHTML = [
+    [projects.length, "Projects tracked"],
+    [fmtCr(totalCr), "Investment mapped"],
+    [sectors, "Sectors / asset classes"],
+    [data.lastUpdated, "Last scanned"]
+  ].map(([n,l])=>`<div class="card"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+
+  // ---- legend ----
+  document.getElementById('legend').innerHTML = Object.entries(cats).map(([c,col])=>
+    `<div class="lg ${hidden[c]?'off':''}" data-cat="${c}"><span class="dot" style="background:${col}"></span>${c}</div>`
+  ).join('');
+  document.querySelectorAll('.lg').forEach(el=>el.onclick=()=>{
+    const c = el.dataset.cat; hidden[c] = !hidden[c]; render();
+  });
+
+  // ---- markers ----
+  markerLayer.clearLayers(); markers = {};
+  projects.forEach(p=>{
+    if(hidden[p.category]) return;
+    const col = cats[p.category] || '#888';
+    const m = L.circleMarker([p.lat,p.lng], {
+      radius: p.investmentCr ? Math.min(9+Math.sqrt(p.investmentCr)/22, 22) : 8,
+      color:'#fff', weight:1.5, fillColor:col, fillOpacity:.85
+    }).addTo(markerLayer);
+    m.bindPopup(
+      `<span class="pop-tag" style="background:${col}">${p.category}</span><br>`+
+      `<b>${p.name}</b><br>`+
+      `<span style="color:#667">${p.place}</span><br>`+
+      `<b>${fmtCr(p.investmentCr)}</b> · ${p.status}<br>`+
+      `<span style="color:#667">${p.timeline}</span><br><br>`+
+      `${p.note}<br><br><a href="${p.source}" target="_blank">Source ↗</a>`
+    );
+    markers[p.id] = m;
+  });
+
+  // ---- list ----
+  document.getElementById('list').innerHTML = projects
+    .filter(p=>!hidden[p.category])
+    .map(p=>{
+      const col = cats[p.category]||'#888';
+      return `<div class="item" data-id="${p.id}">
+        <div class="top"><span class="dot" style="background:${col}"></span>
+        <span class="nm">${p.name}</span><span class="tag">${p.category}</span></div>
+        <div class="meta">${p.place} · <span class="inv">${fmtCr(p.investmentCr)}</span> · ${p.status}</div>
+      </div>`;
+    }).join('');
+  document.querySelectorAll('.item').forEach(el=>el.onclick=()=>{
+    const m = markers[el.dataset.id];
+    if(m){ map.flyTo(m.getLatLng(), 11, {duration:.6}); setTimeout(()=>m.openPopup(),650); }
+  });
+
+  // ---- charts ----
+  const valued = projects.filter(p=>p.investmentCr).sort((a,b)=>b.investmentCr-a.investmentCr);
+  if(barChart) barChart.destroy();
+  barChart = new Chart(document.getElementById('barChart'), {
+    type:'bar',
+    data:{ labels: valued.map(p=>p.name),
+      datasets:[{ data: valued.map(p=>p.investmentCr),
+        backgroundColor: valued.map(p=>cats[p.category]||'#888') }]},
+    options:{ indexAxis:'y', plugins:{legend:{display:false}},
+      scales:{ x:{ticks:{color:'#8a98a8'},grid:{color:'#2b3540'}},
+               y:{ticks:{color:'#cfd8e3',font:{size:10.5}},grid:{display:false}}}}
+  });
+
+  const counts = {};
+  projects.forEach(p=>counts[p.category]=(counts[p.category]||0)+1);
+  if(pieChart) pieChart.destroy();
+  pieChart = new Chart(document.getElementById('pieChart'), {
+    type:'doughnut',
+    data:{ labels:Object.keys(counts),
+      datasets:[{ data:Object.values(counts),
+        backgroundColor:Object.keys(counts).map(c=>cats[c]||'#888'), borderColor:'#171e26', borderWidth:2 }]},
+    options:{ plugins:{legend:{position:'bottom',labels:{color:'#cfd8e3',font:{size:10.5},boxWidth:10,padding:8}}}}
+  });
+}
+
+function refresh(){
+  // On file:// the cache-bust query string fails to resolve, so just reload
+  // the page (re-reads data.js fresh from disk). On a server, re-render in place.
+  if(location.protocol === 'file:'){ location.reload(); return; }
+  const btn = document.getElementById('refresh');
+  const sp = btn.querySelector('.spin');
+  btn.disabled = true; sp.classList.add('on');
+  const s = document.createElement('script');
+  s.src = 'data.js?t=' + Date.now();
+  s.onload = ()=>{
+    render();
+    btn.disabled = false; sp.classList.remove('on');
+    const t = document.getElementById('toast'); t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'),1800);
+    s.remove();
+  };
+  s.onerror = ()=>{ btn.disabled=false; sp.classList.remove('on'); location.reload(); };
+  document.body.appendChild(s);
+}
+
+try {
+  if(typeof L === 'undefined' || typeof Chart === 'undefined')
+    throw new Error('Map/chart library did not load — check your internet connection (libraries load from a CDN).');
+  if(!window.TRACKER_DATA) throw new Error('data.js did not load.');
+  initMap();
+  const sel = document.getElementById('region');
+  curRegion = sel.value;
+  function applyRegion(){
+    const reg = window.TRACKER_DATA.regions[curRegion];
+    map.setView(reg.center, reg.zoom);
+    render();
+  }
+  sel.onchange = ()=>{ curRegion = sel.value; applyRegion(); };
+  applyRegion();
+  document.getElementById('refresh').onclick = refresh;
+} catch(e){
+  document.body.insertAdjacentHTML('afterbegin',
+    '<div style="background:#e4572e;color:#fff;padding:14px 22px;font-size:14px">⚠️ '+e.message+'</div>');
+  console.error(e);
+}
+</script>
+</body>
+</html>
